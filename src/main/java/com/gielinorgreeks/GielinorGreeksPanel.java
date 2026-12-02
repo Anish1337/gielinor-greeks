@@ -28,7 +28,7 @@ import net.runelite.client.util.AsyncBufferedImage;
 import net.runelite.http.api.item.ItemPrice;
 
 /**
- * Sidebar panel for searching tradeable items and viewing current GE prices.
+ * Sidebar panel for searching tradeable items and viewing GE price / volatility.
  */
 class GielinorGreeksPanel extends PluginPanel
 {
@@ -37,6 +37,7 @@ class GielinorGreeksPanel extends PluginPanel
 	private final ItemManager itemManager;
 	private final ClientThread clientThread;
 	private final ScheduledExecutorService executor;
+	private final PriceHistoryClient priceHistoryClient;
 
 	private final JTextField searchField = new JTextField();
 	private final JPanel resultsPanel = new JPanel();
@@ -45,14 +46,23 @@ class GielinorGreeksPanel extends PluginPanel
 	private final JLabel detailIconLabel = new JLabel();
 	private final JLabel detailNameLabel = new JLabel();
 	private final JLabel detailPriceLabel = new JLabel();
+	private final JLabel detailVol30Label = new JLabel();
+	private final JLabel detailVol1yLabel = new JLabel();
+
+	private int historyRequestId;
 
 	@Inject
-	GielinorGreeksPanel(ItemManager itemManager, ClientThread clientThread, ScheduledExecutorService executor)
+	GielinorGreeksPanel(
+		ItemManager itemManager,
+		ClientThread clientThread,
+		ScheduledExecutorService executor,
+		PriceHistoryClient priceHistoryClient)
 	{
 		super(false);
 		this.itemManager = itemManager;
 		this.clientThread = clientThread;
 		this.executor = executor;
+		this.priceHistoryClient = priceHistoryClient;
 
 		setBorder(new EmptyBorder(10, 10, 10, 10));
 		setBackground(ColorScheme.DARK_GRAY_COLOR);
@@ -101,11 +111,15 @@ class GielinorGreeksPanel extends PluginPanel
 		detailNameLabel.setForeground(Color.WHITE);
 		detailNameLabel.setFont(detailNameLabel.getFont().deriveFont(Font.BOLD));
 		detailPriceLabel.setForeground(ColorScheme.GRAND_EXCHANGE_PRICE);
+		detailVol30Label.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		detailVol1yLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 
 		JPanel detailText = new JPanel(new GridLayout(0, 1, 0, 2));
 		detailText.setOpaque(false);
 		detailText.add(detailNameLabel);
 		detailText.add(detailPriceLabel);
+		detailText.add(detailVol30Label);
+		detailText.add(detailVol1yLabel);
 
 		detailPanel.add(detailIconLabel, BorderLayout.WEST);
 		detailPanel.add(detailText, BorderLayout.CENTER);
@@ -135,11 +149,23 @@ class GielinorGreeksPanel extends PluginPanel
 		resultsPanel.repaint();
 		hideDetail();
 
-		// Keep the EDT free; ItemManager.search uses a local cache.
 		executor.execute(() ->
 		{
-			final List<ItemPrice> matches = itemManager.search(trimmed);
-			SwingUtilities.invokeLater(() -> showResults(matches));
+			try
+			{
+				final List<ItemPrice> matches = itemManager.search(trimmed);
+				SwingUtilities.invokeLater(() -> showResults(matches));
+			}
+			catch (Exception e)
+			{
+				SwingUtilities.invokeLater(() ->
+				{
+					statusLabel.setText("Search failed");
+					resultsPanel.removeAll();
+					resultsPanel.revalidate();
+					resultsPanel.repaint();
+				});
+			}
 		});
 	}
 
@@ -210,12 +236,12 @@ class GielinorGreeksPanel extends PluginPanel
 
 	private void showDetail(ItemPrice item)
 	{
-		// Image loading / client lookups stay on the client thread when required.
 		clientThread.invokeLater(() ->
 		{
 			final AsyncBufferedImage image = itemManager.getImage(item.getId());
 			final String name = item.getName();
 			final long price = item.getPrice();
+			final int itemId = item.getId();
 
 			SwingUtilities.invokeLater(() ->
 			{
@@ -232,18 +258,68 @@ class GielinorGreeksPanel extends PluginPanel
 					detailPriceLabel.setText(String.format("%,d gp", price));
 				}
 
+				detailVol30Label.setText("Loading…");
+				detailVol1yLabel.setText(" ");
 				detailPanel.setVisible(true);
 				detailPanel.revalidate();
 				detailPanel.repaint();
+
+				fetchVolatility(itemId);
 			});
 		});
 	}
 
+	private void fetchVolatility(int itemId)
+	{
+		final int requestId = ++historyRequestId;
+
+		priceHistoryClient.fetchAsync(itemId, series ->
+			SwingUtilities.invokeLater(() ->
+			{
+				if (requestId != historyRequestId)
+				{
+					return;
+				}
+
+				if (series == null || series.size() < 2)
+				{
+					detailVol30Label.setText("History unavailable");
+					detailVol1yLabel.setText(" ");
+					return;
+				}
+
+				double vol30 = Volatility.annualized(Volatility.lastDays(series, 30));
+				double vol1y = Volatility.annualized(series);
+
+				detailVol30Label.setText("Volatility (30d): " + formatVol(vol30));
+				detailVol1yLabel.setText("(1y): " + formatVol(vol1y));
+			}));
+	}
+
+	private static String formatVol(double vol)
+	{
+		if (Double.isNaN(vol) || Double.isInfinite(vol))
+		{
+			return "n/a";
+		}
+		return String.format("%.1f%%", vol * 100.0);
+	}
+
 	private void hideDetail()
 	{
+		historyRequestId++;
+		priceHistoryClient.cancelInFlight();
 		detailPanel.setVisible(false);
 		detailIconLabel.setIcon(null);
 		detailNameLabel.setText("");
 		detailPriceLabel.setText("");
+		detailVol30Label.setText("");
+		detailVol1yLabel.setText("");
+	}
+
+	void shutdown()
+	{
+		historyRequestId++;
+		priceHistoryClient.cancelInFlight();
 	}
 }

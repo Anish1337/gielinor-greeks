@@ -44,6 +44,7 @@ public class GielinorGreeksPlugin extends Plugin
 	@Override
 	protected void shutDown()
 	{
+		panel.shutdown();
 		clientToolbar.removeNavigation(navigationButton);
 		log.debug("Gielinor Greeks stopped");
 	}
