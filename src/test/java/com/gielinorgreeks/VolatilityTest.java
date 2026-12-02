@@ -26,8 +26,6 @@ public class VolatilityTest
 	@Test
 	public void syntheticDailyReturnsMatchExpectedAnnualizedVol()
 	{
-		// Constant daily log return r; with dt = 1/365 years,
-		// annualized vol = |r| * sqrt(365).
 		double dailyLogReturn = 0.01;
 		double expected = Math.abs(dailyLogReturn) * Math.sqrt(365.0);
 
@@ -63,9 +61,50 @@ public class VolatilityTest
 		}
 
 		List<PricePoint> last30 = Volatility.lastDays(series, 30);
-		// newest = t0+59d; cutoff = newest-30d = t0+29d → points i=29..59
 		Assert.assertEquals(31, last30.size());
 		Assert.assertEquals(t0 + 29 * DAY, last30.get(0).getTimestampSeconds());
 		Assert.assertEquals(t0 + 59 * DAY, last30.get(last30.size() - 1).getTimestampSeconds());
+	}
+
+	@Test
+	public void lowPriceSeriesIsUnreliable()
+	{
+		List<PricePoint> series = oscillating(5.0, 6.0, 40);
+		VolatilityEstimate estimate = Volatility.estimate(series, 6.0);
+		Assert.assertEquals(VolatilityStatus.LOW_PRICE, estimate.getStatus());
+		Assert.assertTrue(Double.isNaN(estimate.getValue()));
+	}
+
+	@Test
+	public void flatSeriesHasInsufficientMovement()
+	{
+		List<PricePoint> series = new ArrayList<>();
+		long t0 = 1_700_000_000L;
+		for (int i = 0; i < 40; i++)
+		{
+			series.add(new PricePoint(t0 + i * DAY, 50_000.0));
+		}
+
+		VolatilityEstimate estimate = Volatility.estimate(series, 50_000.0);
+		Assert.assertEquals(VolatilityStatus.INSUFFICIENT_MOVEMENT, estimate.getStatus());
+	}
+
+	@Test
+	public void shortSeriesHasInsufficientData()
+	{
+		List<PricePoint> series = oscillating(10_000.0, 10_500.0, 10);
+		VolatilityEstimate estimate = Volatility.estimate(series, 10_000.0);
+		Assert.assertEquals(VolatilityStatus.INSUFFICIENT_DATA, estimate.getStatus());
+	}
+
+	private static List<PricePoint> oscillating(double a, double b, int points)
+	{
+		List<PricePoint> series = new ArrayList<>();
+		long t0 = 1_700_000_000L;
+		for (int i = 0; i < points; i++)
+		{
+			series.add(new PricePoint(t0 + i * DAY, i % 2 == 0 ? a : b));
+		}
+		return series;
 	}
 }

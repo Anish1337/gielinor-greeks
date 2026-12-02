@@ -28,7 +28,7 @@ public class GielinorGreeksPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
-		final BufferedImage icon = ImageUtil.loadImageResource(getClass(), "icon.png");
+		final BufferedImage icon = ImageUtil.loadImageResource(getClass(), "icon_transparent.png");
 
 		navigationButton = NavigationButton.builder()
 			.tooltip("Gielinor Greeks")
