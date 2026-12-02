@@ -41,9 +41,11 @@ These are places where the model's assumptions break down on GE data:
 The plugin is read-only. It sends only item IDs to the OSRS Wiki prices API, with a descriptive User-Agent, and collects no data. It does not automate anything or arrange trades between players.
 
 ## Roadmap
-
-- Option calculator: price hypothetical calls and puts on any item, with Greeks (Δ, Γ, Θ, Vega)
-- Backtest: how often do real prices land inside the model's 90% range?
+ 
+- **v1.1: Model calibration.** Backtest the 90% range against real price history and show how often outcomes actually landed inside it (e.g. "Model accuracy: 84%, target 90%").
+- **v1.2: Option calculator.** Price hypothetical calls and puts on any item, with Greeks (Δ, Γ, Θ, Vega).
+- **v1.3: Price chart.** Recent price history with the expected range shaded.
+Suggestions and bug reports are welcome. Open an issue.
 
 ## License
 
